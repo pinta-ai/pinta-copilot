@@ -53,6 +53,7 @@ const QUIESCE_MAX_ATTEMPTS = 3;
 const QUIESCE_OVERALL_DEADLINE_MS = 30_000;
 /** Max wall-clock for the `sqlite3 .backup` subprocess before we SIGKILL it and fall through to quiesce-copy. */
 const SQLITE_BACKUP_TIMEOUT_MS = 30_000;
+const SQLITE_STDERR_CHARS = 64 * 1024;
 
 let sqliteCliAvailable: Promise<boolean> | undefined;
 
@@ -66,7 +67,7 @@ let sqliteCliAvailable: Promise<boolean> | undefined;
 export function detectSqliteCli(): Promise<boolean> {
   if (!sqliteCliAvailable) {
     sqliteCliAvailable = new Promise<boolean>((resolve) => {
-      const proc = spawn("sqlite3", ["-version"], { stdio: "ignore" });
+      const proc = spawn("sqlite3", ["-version"], { stdio: "ignore", timeout: 5000, killSignal: "SIGKILL" });
       proc.once("error", () => resolve(false));
       proc.once("exit", (code) => resolve(code === 0));
     });
@@ -90,7 +91,7 @@ function quoteForSqliteCli(value: string): string {
   return `'${value.replace(/'/g, "''")}'`;
 }
 
-async function backupViaSqliteCli(sourceDbPath: string, destDbPath: string): Promise<void> {
+export async function backupViaSqliteCli(sourceDbPath: string, destDbPath: string): Promise<void> {
   const command = `.backup ${quoteForSqliteCli(destDbPath)}`;
   await new Promise<void>((resolve, reject) => {
     const proc = spawn("sqlite3", [sourceDbPath, command], {
@@ -102,15 +103,23 @@ async function backupViaSqliteCli(sourceDbPath: string, destDbPath: string): Pro
       killSignal: "SIGKILL",
     });
     let stderr = "";
+    let truncated = false;
     proc.stderr?.on("data", (chunk) => {
-      stderr += chunk.toString();
+      if (stderr.length >= SQLITE_STDERR_CHARS) {
+        truncated = true;
+        return;
+      }
+      const text = chunk.toString();
+      const remaining = SQLITE_STDERR_CHARS - stderr.length;
+      stderr += text.slice(0, remaining);
+      if (text.length > remaining) truncated = true;
     });
     proc.once("error", reject);
-    proc.once("exit", (code) => {
+    proc.once("close", (code) => {
       if (code === 0) {
         resolve();
       } else {
-        reject(new Error(`sqlite3 .backup exited ${code}: ${stderr.trim()}`));
+        reject(new Error(`sqlite3 .backup exited ${code}: ${stderr.trim()}${truncated ? " [stderr truncated]" : ""}`));
       }
     });
   });

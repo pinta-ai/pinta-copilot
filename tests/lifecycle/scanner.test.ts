@@ -68,6 +68,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  vi.restoreAllMocks();
   fs.rmSync(tmpRoot, { recursive: true, force: true });
   if (SAVED_COPILOT_HOME === undefined) {
     delete process.env.COPILOT_HOME;
@@ -88,6 +89,30 @@ describe("lifecycle.id / roots()", () => {
 });
 
 describe("scan() — excludes *.db-wal/*.db-shm", () => {
+  it("yields during opaque entries and closes the directory on cancellation", async () => {
+    const actual = await vi.importActual<typeof import("node:fs/promises")>("node:fs/promises");
+    const [root] = await lifecycle.roots();
+    const directory = await actual.opendir(root);
+    const entry = fs.readdirSync(root, { withFileTypes: true })[0];
+    vi.spyOn(entry, "isDirectory").mockReturnValue(false);
+    vi.spyOn(entry, "isFile").mockReturnValue(false);
+    const controller = new AbortController();
+    let visited = 0;
+    vi.spyOn(directory, Symbol.asyncIterator).mockImplementation(async function* () {
+      const task = setImmediate(() => controller.abort(new Error("stop opaque traversal")));
+      try {
+        for (; visited < 10_000; visited++) yield entry;
+      } finally {
+        clearImmediate(task);
+        await directory.close();
+      }
+    });
+    vi.mocked(opendir).mockResolvedValueOnce(directory);
+    await expect(collect(lifecycle.scan({ signal: controller.signal }))).rejects.toThrow("stop opaque traversal");
+    expect(visited).toBeLessThan(10_000);
+    await expect(Promise.resolve().then(() => directory.read())).rejects.toMatchObject({ code: "ERR_DIR_CLOSED" });
+  });
+
   it("never yields session.db-wal or session.db-shm", async () => {
     const files = await collect(lifecycle.scan({}));
     expect(files.has(`${SESSION_ID}/session.db-wal`)).toBe(false);

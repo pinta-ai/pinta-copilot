@@ -9,6 +9,7 @@ import {
   cleanupSnapshotDir,
   detectSqliteCli,
   resetSqliteCliDetectionForTests,
+  backupViaSqliteCli,
 } from "../../src/lifecycle/snapshot";
 import type { TranscriptFile } from "../../src/lifecycle/types";
 
@@ -44,6 +45,18 @@ afterEach(() => {
 });
 
 describe("snapshotDatabase — sqlite3 CLI path (when available on PATH)", () => {
+  it.skipIf(process.platform === "win32")("bounds retained stderr from a noisy backup process", async () => {
+    const bin = path.join(tmpRoot, "sqlite3");
+    fs.writeFileSync(bin, `#!${process.execPath}\nprocess.stderr.write("x".repeat(256 * 1024)); process.exitCode = 1;\n`, { mode: 0o755 });
+    process.env.PATH = `${tmpRoot}${path.delimiter}${SAVED_PATH ?? ""}`;
+    const error: unknown = await backupViaSqliteCli(path.join(tmpRoot, "input.db"), path.join(tmpRoot, "out.db"))
+      .catch((failure: unknown) => failure);
+    expect(error).toBeInstanceOf(Error);
+    if (!(error instanceof Error)) throw new Error("Expected the noisy child to fail");
+    expect(error.message).toContain("[stderr truncated]");
+    expect(error.message.length).toBeLessThan(66_000);
+  });
+
   it("produces a readable backup copy under the injected tmpDirBase", async () => {
     const srcDb = path.join(tmpRoot, "session.db");
     // A real sqlite db with content, built via the CLI itself (same tool
@@ -95,9 +108,10 @@ describe("snapshotDatabase — sqlite3 CLI path (when available on PATH)", () =>
 });
 
 describe("snapshotDatabase — quiesce-copy fallback (sqlite3 CLI unavailable)", () => {
-  beforeEach(() => {
-    // Hide sqlite3 from PATH so detectSqliteCli() resolves false.
-    process.env.PATH = "";
+  beforeEach(async () => {
+    // Bun can resolve system binaries with an empty PATH; use an empty directory.
+    process.env.PATH = tmpRoot;
+    expect(await detectSqliteCli()).toBe(false);
   });
 
   it(
