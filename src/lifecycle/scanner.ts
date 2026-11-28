@@ -42,6 +42,7 @@
  */
 import { opendir, lstat } from "node:fs/promises";
 import path from "node:path";
+import { setImmediate as yieldToEventLoop } from "node:timers/promises";
 
 import { copilotHome } from "../core/config.js";
 import { snapshotDatabase } from "./snapshot.js";
@@ -58,6 +59,11 @@ const EVENTS_LOG_BASENAME = "events.jsonl";
 const SESSION_DB_BASENAME = "session.db";
 const REWIND_BACKUPS_PREFIX = "rewind-snapshots/backups/";
 const EXCLUDED_DIRECTORIES = new Set(["node_modules", ".git", ".hg", ".svn", ".venv", "__pycache__"]);
+
+interface ScanControl {
+  signal?: AbortSignal;
+  visited: number;
+}
 
 function sessionStateRoot(): string {
   return path.join(copilotHome(), "session-state");
@@ -124,9 +130,10 @@ function missingPath(error: unknown): boolean {
 /** Lazy depth-first traversal, with excluded subtrees pruned before opening. */
 async function* walkFiles(
   dir: string,
-  relDir = "",
-  signal?: AbortSignal,
+  relDir: string,
+  control: ScanControl,
 ): AsyncGenerator<{ absPath: string; relPath: string; basename: string }> {
+  const { signal } = control;
   signal?.throwIfAborted();
   let entries;
   try {
@@ -139,12 +146,17 @@ async function* walkFiles(
   try {
     for await (const entry of entries) {
       signal?.throwIfAborted();
+      if (++control.visited === 128) {
+        control.visited = 0;
+        await yieldToEventLoop();
+        signal?.throwIfAborted();
+      }
       if (entry.isDirectory() && EXCLUDED_DIRECTORIES.has(entry.name)) continue;
       if (entry.isFile() && isSqliteSidecar(entry.name)) continue;
       const absPath = path.join(dir, entry.name);
       const relPath = relDir ? `${relDir}/${entry.name}` : entry.name;
       if (entry.isDirectory()) {
-        yield* walkFiles(absPath, relPath, signal);
+        yield* walkFiles(absPath, relPath, control);
       } else if (entry.isFile()) {
         yield { absPath, relPath, basename: entry.name };
       }
@@ -163,8 +175,9 @@ async function* scan(opts: { since?: Date; signal?: AbortSignal }): AsyncIterabl
   opts.signal?.throwIfAborted();
   const [root] = await roots();
   const sinceMs = opts.since?.getTime();
+  const control: ScanControl = { signal: opts.signal, visited: 0 };
 
-  for await (const { absPath, relPath, basename } of walkFiles(root, "", opts.signal)) {
+  for await (const { absPath, relPath, basename } of walkFiles(root, "", control)) {
     opts.signal?.throwIfAborted();
     let st;
     try {
