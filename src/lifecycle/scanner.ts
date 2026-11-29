@@ -74,6 +74,12 @@ function isSqliteSidecar(basename: string): boolean {
   return basename.endsWith(".db-wal") || basename.endsWith(".db-shm");
 }
 
+export function isExcluded(relPath: string): boolean {
+  const parts = relPath.split("/");
+  return parts.slice(0, -1).some((part) => EXCLUDED_DIRECTORIES.has(part)) ||
+    isSqliteSidecar(parts[parts.length - 1]);
+}
+
 function sessionInfoFor(relPath: string): Pick<TranscriptFile, "sessionId"> {
   const slash = relPath.indexOf("/");
   // A file directly under the root, outside any session dir — not expected
@@ -152,9 +158,9 @@ async function* walkFiles(
         signal?.throwIfAborted();
       }
       if (entry.isDirectory() && EXCLUDED_DIRECTORIES.has(entry.name)) continue;
-      if (entry.isFile() && isSqliteSidecar(entry.name)) continue;
-      const absPath = path.join(dir, entry.name);
       const relPath = relDir ? `${relDir}/${entry.name}` : entry.name;
+      if (entry.isFile() && isExcluded(relPath)) continue;
+      const absPath = path.join(dir, entry.name);
       if (entry.isDirectory()) {
         yield* walkFiles(absPath, relPath, control);
       } else if (entry.isFile()) {
@@ -215,5 +221,6 @@ export const lifecycle: TranscriptSource = {
   roots,
   scan,
   classify,
+  isExcluded,
   snapshot,
 };

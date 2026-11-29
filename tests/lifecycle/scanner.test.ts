@@ -122,8 +122,11 @@ describe("scan() — excludes *.db-wal/*.db-shm", () => {
   });
 
   it("prunes dependency and VCS directories without excluding ordinary artifacts", async () => {
+    const excluded = [];
     for (const name of ["node_modules", ".git", ".hg", ".svn", ".venv", "__pycache__"]) {
-      write(`${SESSION_ID}/files/wt/project/${name}/nested/ignored.txt`, "not a transcript");
+      const relPath = `${SESSION_ID}/files/wt/project/${name}/nested/ignored.txt`;
+      excluded.push(relPath);
+      write(relPath, "not a transcript");
     }
     write(`${SESSION_ID}/files/wt/project/src/changed.ts`, "export const changed = true;");
     write(`${SESSION_ID}/files/dist/report.html`, "generated evidence");
@@ -143,6 +146,9 @@ describe("scan() — excludes *.db-wal/*.db-shm", () => {
     expect(files.has(`${SESSION_ID}/files/archive.db-wal/notes.md`)).toBe(true);
     expect(files.has(`${SESSION_ID}/checkpoints/node_modules.md`)).toBe(true);
     expect(files.has(`${SESSION_ID}/rewind-snapshots/backups/node_modules`)).toBe(true);
+    for (const relPath of [...files.keys(), ...excluded, `${SESSION_ID}/session.db-wal`, `${SESSION_ID}/session.db-shm`]) {
+      expect(lifecycle.isExcluded?.(relPath), relPath).toBe(!files.has(relPath));
+    }
   });
 
   it("does not follow directory symlinks outside the session", async () => {
