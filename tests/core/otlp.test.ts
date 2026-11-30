@@ -27,12 +27,15 @@ describe('buildOtlpPayload — copilot', () => {
       },
       traceId: TRACE, surface: field === 'tool_response' ? 'ext' : 'cli',
     });
-    expect(JSON.parse(get(payload, 'pinta.facts')).items).toMatchObject([
-      { secrets: { count: 1, origins: ['attributes'] } },
-      { secrets: { count: 1, origins: ['toolOutput'] } },
-    ]);
-    expect(JSON.stringify(payload)).not.toContain(inputKey);
-    expect(JSON.stringify(payload)).not.toContain(outputKey);
+    // Core no longer detects or masks: no facts, the original text is present,
+    // and the manager is told how to mask through `pinta.mask_hints`.
+    expect(get(payload, 'pinta.facts')).toBeUndefined();
+    expect(get(payload, 'pinta.credential_matches')).toBeUndefined();
+    const hints = JSON.parse(get(payload, 'pinta.mask_hints'));
+    expect(hints.v).toBe(1);
+    expect(hints.bash).toEqual(expect.arrayContaining(['copilot.tool_input']));
+    expect(JSON.stringify(payload)).toContain(inputKey);
+    expect(JSON.stringify(payload)).toContain(outputKey);
   });
 
   it('one span per call, span name copilot.<snake>', () => {

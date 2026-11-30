@@ -228,13 +228,18 @@ describe("model evidence", () => {
     }), "model")).toBeUndefined();
   });
 
-  it("leaves the raw event unchanged, keeps one span and still redacts other fields", () => {
+  it("leaves the raw event unchanged, keeps one span and sends the original text with mask hints", () => {
     const secret = "sk-" + "a".repeat(48);
     const event = Object.freeze({ hook_event_name: "PostToolUse", model: Object.freeze({ id: "host-model" }), tool_input: Object.freeze({ api_key: secret }) });
     const payload = buildOtlpPayload({ event, traceId: TRACE, surface: "cli", now: NOW });
     expect(event.model).toEqual({ id: "host-model" });
     expect(payload.resourceSpans[0].scopeSpans[0].spans).toHaveLength(1);
-    expect(JSON.stringify(payload)).not.toContain(secret);
+    // Core no longer masks: the original text goes out, the manager masks it.
+    expect(JSON.stringify(payload)).toContain(secret);
+    const spanAttributes = payload.resourceSpans[0].scopeSpans[0].spans[0].attributes;
+    const hints = JSON.parse(String(Object.values(spanAttributes.find((a: any) => a.key === "pinta.mask_hints")!.value)[0]));
+    expect(hints.bash).toContain("copilot.tool_input");
+    expect(spanAttributes.some((a: any) => a.key === "pinta.facts")).toBe(false);
     expect(value(payload.resourceSpans[0].scopeSpans[0].spans[0].attributes, "model")).toEqual({ stringValue: "host-model" });
   });
 });
