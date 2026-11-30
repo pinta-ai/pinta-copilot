@@ -1,5 +1,7 @@
 # pinta-copilot — OTLP forwarder + guard for GitHub Copilot hooks
 
+Masking is done by the Pinta manager. If you point the OTLP endpoint somewhere else without the manager, the original text is sent as-is.
+
 Converts **GitHub Copilot** hook events into OTLP/HTTP spans and forwards them to any OpenTelemetry-compatible collector, with an optional external **guard** for tool calls and their returned contents. Vendor-neutral. No Pinta CLI dependency. Identity is attached at the relay layer.
 
 A **single adapter + a single hook file** covers two surfaces:
