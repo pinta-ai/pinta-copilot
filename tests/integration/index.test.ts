@@ -143,7 +143,11 @@ describe.each(["index.js", "index.mjs"])("%s output guard integration", (entry) 
     const emitted = queued[0].payload.resourceSpans[0].scopeSpans[0].spans[0];
     expect(emitted.spanId).toBe(judged.spanId);
     expect(emitted.traceId).toBe(judged.traceId);
-    expect(emitted.attributes).toEqual(expect.arrayContaining(judged.attributes));
+    expect(emitted.attributes).toEqual(expect.arrayContaining([
+      { key: "pinta.guard.decision", value: { stringValue: "deny" } },
+      { key: "pinta.source.content_withheld", value: { boolValue: true } },
+    ]));
+    expect(JSON.stringify(queued)).not.toContain("fixture.txt");
     expect(JSON.stringify(emitted)).not.toContain("pinta.guard.target");
   });
 
@@ -173,7 +177,7 @@ describe.each(["index.js", "index.mjs"])("%s output guard integration", (entry) 
     ["legacy result casing", {
       ...POST, tool_result: { resultType: "success", textResultForLlm: CANARY },
     }, "copilot.tool_result", {}],
-  ])("withholds %s output and defers the original judged span", async (_name, event, resultKey, env) => {
+  ])("withholds %s output and defers only content-withheld evidence", async (_name, event, resultKey, env) => {
     const { code, stdout, pluginData } = await run(JSON.stringify(event), adapter, env);
     expect(code).toBe(0);
     expect(JSON.parse(stdout)).toMatchObject({
@@ -196,10 +200,11 @@ describe.each(["index.js", "index.mjs"])("%s output guard integration", (entry) 
     });
     expect(sent.spanId).toBe(judged.spanId);
     expect(sent.traceId).toBe(judged.traceId);
-    expect(sent.attributes).toEqual(expect.arrayContaining(judged.attributes));
-    expect(sent.attributes).toContainEqual({
-      key: "pinta.guard.target", value: { stringValue: "tool_output" },
-    });
+    expect(sent.attributes).toEqual(expect.arrayContaining([
+      { key: "pinta.guard.decision", value: { stringValue: "deny" } },
+      { key: "pinta.source.content_withheld", value: { boolValue: true } },
+    ]));
+    expect(JSON.stringify(deferred)).not.toContain(CANARY);
   });
 
   it("uses CLI/SDK replacement in a cloud or editor process", async () => {
@@ -241,14 +246,14 @@ describe.each(["index.js", "index.mjs"])("%s output guard integration", (entry) 
     );
     expect(stdout).not.toContain(SENSITIVE);
     expect(sentPayloads).toHaveLength(0);
-    // The values travel only in the loopback response: the queued span keeps
-    // the original evidence attribute but no `pinta.*`/`redactions` copy of them.
+    // Original evidence and response redactions must not reach the disk queue.
     const queued = new DiskRetryQueue(pluginData, "pinta-copilot-test").readAll();
     expect(queued).toHaveLength(1);
     const span = queued[0].payload.resourceSpans[0].scopeSpans[0].spans[0];
-    expect(span.attributes).toContainEqual({ key: "pinta.guard.target", value: { stringValue: "tool_output" } });
+    expect(span.attributes).toContainEqual({ key: "pinta.source.content_withheld", value: { boolValue: true } });
     expect(span.attributes.some((a) => a.key.includes("redactions"))).toBe(false);
-    expect(JSON.stringify(span.attributes.filter((a) => a.key.startsWith("pinta.")))).not.toContain(SENSITIVE);
+    expect(JSON.stringify(queued)).not.toContain(SENSITIVE);
+    expect(JSON.stringify(queued)).not.toContain(CANARY);
   });
 
   it("stops VS Code Local with the notice even when the manager asked to mask", async () => {
@@ -280,7 +285,10 @@ describe.each(["index.js", "index.mjs"])("%s output guard integration", (entry) 
     expect(JSON.parse(stdout)).toHaveProperty("modifiedResult.resultType", "success");
     expect(stderr).not.toContain("OTLP POST");
     expect(sentPayloads).toHaveLength(0);
-    expect(JSON.stringify(new DiskRetryQueue(pluginData, "pinta-copilot-test").readAll())).toContain(CANARY);
+    const queued = new DiskRetryQueue(pluginData, "pinta-copilot-test").readAll();
+    expect(queued).toHaveLength(1);
+    expect(JSON.stringify(queued)).not.toContain(CANARY);
+    expect(JSON.stringify(queued)).toContain("pinta.source.content_withheld");
   });
 
   it("flushes the same denied span on a later telemetry hook", async () => {
@@ -296,6 +304,7 @@ describe.each(["index.js", "index.mjs"])("%s output guard integration", (entry) 
     expect(guardPayloads).toHaveLength(1);
     expect(sentPayloads).toHaveLength(2);
     expect(sentPayloads[0]).toEqual(deferred);
+    expect(JSON.stringify(sentPayloads[0])).not.toContain(CANARY);
     expect(queue.readAll()).toHaveLength(0);
   });
 
