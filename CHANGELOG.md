@@ -2,6 +2,17 @@
 
 All notable changes to pinta-copilot are documented here.
 
+## [0.12.3-rc.1] - 2026-12-05
+
+### Fixed
+
+- Include the Manager's evaluation ID in before-tool and permission refusal
+  messages so a refusal can be linked to its original audit evidence. Native
+  and nested hook protocols retain their existing denial format; older
+  Managers without an ID keep the existing message.
+- Publish as a Stage candidate only. Policy decisions, output protection, and
+  the catalog's stable selection remain unchanged.
+
 ## [0.12.1] - 2026-11-27
 
 ### Changed
