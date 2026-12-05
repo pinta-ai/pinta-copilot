@@ -74,6 +74,18 @@ describe('types — 3-way discriminator + field absorption', () => {
     expect(formatDeny('Stop', 'r')).toBeNull();
   });
 
+  it('carries the exact manager evaluation identity through both before-tool protocols', () => {
+    const deny: GuardDeny = { reason: 'rule', userMessage: 'Blocked by policy', evaluationId: 'evaluation-123' };
+    const message = 'Blocked by policy (evaluation evaluation-123)';
+    expect(JSON.parse(formatDeny('PreToolUse', deny)!)).toHaveProperty(
+      'hookSpecificOutput.permissionDecisionReason', message,
+    );
+    expect(JSON.parse(formatDeny('PreToolUse', deny, 'cli', { hookName: 'preToolUse' })!)).toEqual({
+      permissionDecision: 'deny', permissionDecisionReason: message,
+    });
+    expect(JSON.parse(formatDeny('PermissionRequest', deny)!)).toEqual({ behavior: 'deny', message });
+  });
+
   it.each(['hook_event_name', 'hookEventName', 'hookName'])(
     'emits the native camelCase preToolUse dialect using %s',
     (key) => {
@@ -209,7 +221,7 @@ describe('formatDeny — PostToolUse output denial', () => {
 
   it('keeps the string form for the before-tool gates', () => {
     expect(JSON.parse(formatDeny('PreToolUse', MASK)!)).toHaveProperty(
-      'hookSpecificOutput.permissionDecisionReason', MESSAGE,
+      'hookSpecificOutput.permissionDecisionReason', `${MESSAGE} (evaluation e1)`,
     );
     expect(JSON.parse(formatDeny('PermissionRequest', { reason: 'deny_rule', userMessage: null })!)).toEqual({
       behavior: 'deny', message: 'deny_rule',

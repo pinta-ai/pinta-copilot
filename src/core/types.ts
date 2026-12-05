@@ -227,8 +227,9 @@ export function formatDeny(
 ): string | null {
   const guard: GuardDeny = typeof deny === "string" ? { reason: deny, userMessage: deny } : deny;
   const reason = guard.userMessage ?? guard.reason ?? "guard_deny";
+  const beforeToolReason = guard.evaluationId ? `${reason} (evaluation ${guard.evaluationId})` : reason;
   if (kind === "PreToolUse") {
-    const decision = { permissionDecision: "deny", permissionDecisionReason: reason };
+    const decision = { permissionDecision: "deny", permissionDecisionReason: beforeToolReason };
     // Native camelCase hooks ignore the PascalCase hookSpecificOutput envelope.
     if (event && eventName(event) === "preToolUse") {
       return JSON.stringify(decision);
@@ -241,7 +242,7 @@ export function formatDeny(
     });
   }
   if (kind === "PermissionRequest") {
-    return JSON.stringify({ behavior: "deny", message: reason });
+    return JSON.stringify({ behavior: "deny", message: beforeToolReason });
   }
   if (kind === "PostToolUse") {
     const denial = buildOutputDenial({ original: returnedText(event), guard });
