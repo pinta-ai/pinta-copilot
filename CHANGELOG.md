@@ -2,6 +2,16 @@
 
 All notable changes to pinta-copilot are documented here.
 
+## [0.12.3-rc.2] - 2026-12-06
+
+### Changed
+
+- Bundle Core `0.14.0-rc.1` (PTA-1030). A guarded span also carries the hook process's own
+  cost when the guard result is attached: `pinta.hook.decision_ms` (ms since process
+  start), `pinta.hook.cpu_ms` and `pinta.hook.max_rss_bytes`, so the Pinta Manager can
+  report hook cost per tool call. The metadata-only retry copy keeps them. No change to
+  decisions or to what is collected.
+
 ## [0.12.3-rc.1] - 2026-12-05
 
 ### Fixed
